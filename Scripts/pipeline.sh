@@ -75,12 +75,12 @@ guarded "the mux" mux.log "$RR" mux silent.mp4 score.wav scored.mp4 || { cat mux
 taskpolicy -c utility "$RR" stills poster "$POSTER_T"
 taskpolicy -c utility "$RR" finalize --cover "$POSTER_PNG" --poster-out poster.jpg scored.mp4 silent.mp4
 taskpolicy -c utility "$RR" verify scored.mp4 silent.mp4 > verify.log
-taskpolicy -c utility "$RR" sheet scored.mp4 contact-sheet.png
 if [ -n "$REEL_HDR" ]; then
     guarded "the HDR render" render-hdr.log "$RR" render --hdr --peak "$REEL_HDR" --out silent-hdr.mp4 || { tail -40 render-hdr.log; exit 1; }
     guarded "the HDR film's mux" mux-hdr.log "$RR" mux silent-hdr.mp4 score.wav hdr.mp4 || { cat mux-hdr.log; exit 1; }
     taskpolicy -c utility "$RR" finalize --cover "$POSTER_PNG" hdr.mp4
     taskpolicy -c utility "$RR" light hdr.mp4 | tee light-hdr.log
 fi
+taskpolicy -c utility "$RR" sheet scored.mp4 contact-sheet.png
 ls -la scored.mp4 silent.mp4 poster.jpg contact-sheet.png
 echo "pipeline done: $OUT"

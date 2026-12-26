@@ -198,19 +198,19 @@ func iconCheck(args: [String]) throws {
 
 let args = Array(CommandLine.arguments.dropFirst())
 guard let command = args.first else {
-    print("usage: ReelRenderer render|stills|icon-check|score|mux|sheet|verify|light|hdrtest|hdr-encode|hdr-label …"); exit(2)
+    print("usage: ReelRenderer render|stills|icon-check|score|mux|sheet|verify …"); exit(2)
 }
 do {
     switch command {
     case "render": try MainActor.assumeIsolated { try render(args: Array(args.dropFirst())) }
     case "stills": try MainActor.assumeIsolated { try stills(args: Array(args.dropFirst())) }
-    case "icon-check": try MainActor.assumeIsolated { try iconCheck(args: Array(args.dropFirst())) }
-    case "assets": try MainActor.assumeIsolated { try assetPreviews060(args: Array(args.dropFirst())) }
-    case "score": try ReelCut.current == .r060 ? Score060.render(args: Array(args.dropFirst())) : Score.render(args: Array(args.dropFirst()))
     case "hdrtest": try MainActor.assumeIsolated { try HDRTest.run(args: Array(args.dropFirst())) }
     case "light": try MainActor.assumeIsolated { try lightCommand(args: Array(args.dropFirst())) }
     case "hdr-encode": try hdrEncode(args: Array(args.dropFirst()))
     case "hdr-label": try hdrLabel(args: Array(args.dropFirst()))
+    case "icon-check": try MainActor.assumeIsolated { try iconCheck(args: Array(args.dropFirst())) }
+    case "assets": try MainActor.assumeIsolated { try assetPreviews060(args: Array(args.dropFirst())) }
+    case "score": try ReelCut.current == .r060 ? Score060.render(args: Array(args.dropFirst())) : Score.render(args: Array(args.dropFirst()))
     case "mux": try muxScore(args: Array(args.dropFirst()))
     case "sheet": try contactSheet(args: Array(args.dropFirst()))
     case "verify": try verify(args: Array(args.dropFirst()))
