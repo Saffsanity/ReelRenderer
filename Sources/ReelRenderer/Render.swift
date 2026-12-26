@@ -17,6 +17,8 @@ struct FrameLayers {
     var vignette = true
     /// A second base to mix in (cross-dissolves), with its weight.
     var mix: (AnyView, Double)? = nil
+    /// What shines in an HDR film (HDR.swift). The ordinary film never looks at it.
+    var shines: [Shine] = []
 }
 
 struct Rack { var blur: Double; var brightness: Double; var scale: Double }
@@ -34,6 +36,9 @@ final class Compositor {
     private var bufA: CVPixelBuffer!
     private var bufB: CVPixelBuffer!
     private var bufC: CVPixelBuffer!
+    /// Set for an HDR film: the layers are drawn and composed in floating point, and `composeHDR` finishes a frame.
+    let hdr: HDRSettings?
+    private var light: HDRPass?
     private let renderer = ImageRenderer(content: AnyView(EmptyView()))
     private(set) var vignette: CIImage!
     private var grainTiles: [CIImage] = []
@@ -50,13 +55,16 @@ final class Compositor {
         }
         """)
 
-    init() {
+    init(hdr: HDRSettings? = nil) {
+        self.hdr = hdr
         let device = MTLCreateSystemDefaultDevice()!
-        ci = CIContext(mtlDevice: device, options: [
+        var options: [CIContextOption: Any] = [
             .workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
             .outputColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
             .cacheIntermediates: false,
-        ])
+        ]
+        if hdr != nil { options[.workingFormat] = CIFormat.RGBAf.rawValue; dither = false }      // HDR dithers its own ten bits
+        ci = CIContext(mtlDevice: device, options: options)
         renderer.scale = 1
         renderer.proposedSize = ProposedViewSize(Stage.size)
         bufA = makeBuffer(); bufB = makeBuffer(); bufC = makeBuffer()
@@ -66,7 +74,7 @@ final class Compositor {
 
     private func makeBuffer() -> CVPixelBuffer {
         var pb: CVPixelBuffer?
-        CVPixelBufferCreate(nil, Stage.width, Stage.height, kCVPixelFormatType_32BGRA, [
+        CVPixelBufferCreate(nil, Stage.width, Stage.height, hdr == nil ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_64RGBAHalf, [
             kCVPixelBufferIOSurfacePropertiesKey as String: [:],
             kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
         ] as CFDictionary, &pb)
@@ -131,9 +139,13 @@ final class Compositor {
     /// Renders a SwiftUI view into a buffer (cleared to transparent, or black when `opaque`).
     func draw(_ view: AnyView, into pb: CVPixelBuffer, opaque: Bool) {
         CVPixelBufferLockBaseAddress(pb, [])
-        let ctx = CGContext(data: CVPixelBufferGetBaseAddress(pb), width: Stage.width, height: Stage.height,
-                            bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pb), space: sRGB,
-                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+        let ctx = hdr == nil
+            ? CGContext(data: CVPixelBufferGetBaseAddress(pb), width: Stage.width, height: Stage.height,
+                        bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pb), space: sRGB,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+            : CGContext(data: CVPixelBufferGetBaseAddress(pb), width: Stage.width, height: Stage.height,
+                        bitsPerComponent: 16, bytesPerRow: CVPixelBufferGetBytesPerRow(pb), space: sRGB,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder16Little.rawValue)!
         if opaque {
             ctx.setFillColor(CGColor(gray: 0, alpha: 1))
             ctx.fill(CGRect(origin: .zero, size: Stage.size))
@@ -149,6 +161,7 @@ final class Compositor {
         ctx.setShouldSubpixelQuantizeFonts(false)
         renderer.content = view
         renderer.render { _, render in render(ctx) }
+        if hdr != nil { HDRPass.hold(pb) }
         CVPixelBufferUnlockBaseAddress(pb, [])
     }
 
@@ -232,11 +245,91 @@ final class Compositor {
         return img.cropped(to: canvas)
     }
 
+    /// One frame of an HDR film into `out`, a ten-bit buffer (HDR.swift): the ordinary picture in floating point, turned
+    /// into light, and lifted where the scene shines.
+    func composeHDR(_ layers: FrameLayers, frame index: Int, into out: CVPixelBuffer) throws {
+        guard let hdr else { throw HDRError("this compositor draws the ordinary film") }
+        try hdr.check(layers.shines)
+        if light == nil { light = try HDRPass() }
+        let pass = light!, canvas = CGRect(origin: .zero, size: Stage.size)
+        ci.render(composeImage(layers, frame: index), to: pass.picture, bounds: canvas, colorSpace: sRGB)
+        // Each shine is drawn as the stops it lifts by; where two overlap, the brighter one counts.
+        var stops: CIImage?
+        for (k, shine) in layers.shines.enumerated() where shine.stops > 0 {
+            if pass.drawn.count == k { pass.drawn.append(makeBuffer()) }
+            draw(shine.view, into: pass.drawn[k], opaque: true)
+            var img = CIImage(cvPixelBuffer: pass.drawn[k], options: [.colorSpace: sRGB])
+            var share = shine.stops
+            if shine.layer == .base {
+                if layers.baseBlur > 0.05 { img = img.clampedToExtent().applyingGaussianBlur(sigma: layers.baseBlur).cropped(to: canvas) }
+                if let r = layers.rack {                      // its brightness is in the picture already
+                    let s = CGFloat(r.scale)
+                    img = img.transformed(by: CGAffineTransform(translationX: 960, y: 540).scaledBy(x: s, y: s).translatedBy(x: -960, y: -540))
+                        .composited(over: CIImage(color: .black).cropped(to: canvas))
+                    if r.blur > 0.01 { img = img.clampedToExtent().applyingGaussianBlur(sigma: r.blur).cropped(to: canvas) }
+                }
+                if let (_, w) = layers.mix { share *= 1 - clamp01(w) }
+                if layers.overlay != nil {                    // still in its buffer from composeImage
+                    let cover = CIImage(cvPixelBuffer: bufB, options: [.colorSpace: sRGB])
+                    img = img.applyingFilter("CISourceOutCompositing", parameters: [kCIInputBackgroundImageKey: cover])
+                        .composited(over: CIImage(color: .black).cropped(to: canvas))
+                }
+            }
+            let k = CGFloat(share), row = CIVector(x: 0.2126 * k, y: 0.7152 * k, z: 0.0722 * k, w: 0)
+            img = img.applyingFilter("CIColorMatrix", parameters: ["inputRVector": row, "inputGVector": row, "inputBVector": row,
+                                                                   "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1)])
+            stops = stops.map { img.applyingFilter("CIMaximumCompositing", parameters: [kCIInputBackgroundImageKey: $0]) } ?? img
+        }
+        if let stops { ci.render(stops.cropped(to: canvas), to: pass.stops, bounds: canvas, colorSpace: sRGB) }
+        try pass.finish.run(pass.picture, isLight: false, shines: stops == nil ? nil : pass.stops, settings: hdr, frame: index, into: out)
+    }
+
+    /// An HDR frame as a 16-bit picture in PQ, to look at on a screen that shows HDR.
+    func stillHDR(_ layers: FrameLayers, frame index: Int) throws -> CGImage {
+        let out = try LightFinish.buffer(Stage.width, Stage.height, kCVPixelFormatType_ARGB2101010LEPacked)
+        try composeHDR(layers, frame: index, into: out)
+        return try LightReading.picture(out)
+    }
+
     /// Renders layers to a CGImage (for stills and checks), with the same finish.
     func still(_ layers: FrameLayers, frame index: Int) -> CGImage {
         let img = composeImage(layers, frame: index)
         return ci.createCGImage(img, from: CGRect(origin: .zero, size: Stage.size), format: .RGBA8, colorSpace: sRGB)!
     }
+}
+
+/// What an HDR compositor keeps between frames.
+final class HDRPass {
+    let finish: LightFinish
+    let picture: CVPixelBuffer, stops: CVPixelBuffer
+    var drawn: [CVPixelBuffer] = []
+    /// Holds a layer's half floats between 0 and 1, as eight bits do by themselves: light added to light (`.plusLighter`)
+    /// stops at white in the ordinary film, before the grain and the vignette, and so it has to here. By their bits: half
+    /// floats are in order, 0x3C00 is 1, and from 0x8000 on they are below 0.
+    static func hold(_ pb: CVPixelBuffer) {
+        let w = CVPixelBufferGetWidth(pb) * 4, row = CVPixelBufferGetBytesPerRow(pb), base = CVPixelBufferGetBaseAddress(pb)!
+        for y in 0..<CVPixelBufferGetHeight(pb) {
+            let p = (base + y * row).assumingMemoryBound(to: UInt16.self)
+            for x in 0..<w { let v = p[x]; p[x] = v >= 0x8000 ? 0 : min(v, 0x3C00) }
+        }
+    }
+    init() throws {
+        finish = try LightFinish()
+        picture = try LightFinish.buffer(Stage.width, Stage.height, kCVPixelFormatType_128RGBAFloat)
+        stops = try LightFinish.buffer(Stage.width, Stage.height, kCVPixelFormatType_128RGBAFloat)
+    }
+}
+
+/// What a render hands its frames to: the ordinary film's writer below, or the HDR film's (HDRWriter.swift).
+protocol FrameWriter {
+    func append(frame index: Int, fill: (CVPixelBuffer) throws -> Void) throws
+    func finish() throws
+}
+
+/// The writer of a render's film, ordinary or HDR.
+func filmWriter(_ url: URL, hdr: HDRSettings?, keyframes: Set<Int> = []) throws -> FrameWriter {
+    if let hdr { return try HDRWriter(url: url, width: Stage.width, height: Stage.height, settings: hdr) }
+    return try VideoWriter(url: url, keyframes: keyframes)
 }
 
 struct SplitMix64 {
@@ -253,7 +346,7 @@ struct SplitMix64 {
 
 // MARK: - Writer (§1: H.264 High, 24 Mbps, keyframe every 120, no reordering, BT.709)
 
-final class VideoWriter {
+final class VideoWriter: FrameWriter {
     let writer: AVAssetWriter
     /// v2 final: Apple's software H.264 encoder by default, so a render never competes with Sill.app (which
     /// shares the Mac's hardware encoder, and whose hardware session hung twice during the captures).
@@ -359,7 +452,7 @@ final class VideoWriter {
         print("video encoder: through a compression session, key frames forced at \(keyframes.sorted().map(String.init).joined(separator: ", "))")
     }
 
-    func append(frame index: Int, fill: (CVPixelBuffer) -> Void) throws {
+    func append(frame index: Int, fill: (CVPixelBuffer) throws -> Void) throws {
         if let session {
             guard let pool = VTCompressionSessionGetPixelBufferPool(session) else {
                 throw NSError(domain: "Writer", code: 2, userInfo: [NSLocalizedDescriptionKey: "no pixel buffer pool"])
@@ -369,7 +462,7 @@ final class VideoWriter {
                 throw NSError(domain: "Writer", code: 2, userInfo: [NSLocalizedDescriptionKey: "no pixel buffer"])
             }
             VideoWriter.tag(buffer)
-            fill(buffer)
+            try fill(buffer)
             let options: CFDictionary? = forced.contains(index) ? [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue] as CFDictionary : nil
             let st = VTCompressionSessionEncodeFrame(session, imageBuffer: buffer, presentationTimeStamp: CMTime(value: CMTimeValue(index), timescale: 60),
                                                      duration: CMTime(value: 1, timescale: 60), frameProperties: options, infoFlagsOut: nil) { [weak self] status, _, sample in
@@ -388,7 +481,7 @@ final class VideoWriter {
             throw NSError(domain: "Writer", code: 2, userInfo: [NSLocalizedDescriptionKey: "no pixel buffer"])
         }
         VideoWriter.tag(buffer)
-        fill(buffer)
+        try fill(buffer)
         guard adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: 60)) else {
             throw writer.error ?? NSError(domain: "Writer", code: 3)
         }

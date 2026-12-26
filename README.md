@@ -4,11 +4,12 @@ ReelRenderer is the video renderer of [Sill](https://github.com/Saffsanity/sill)
 Saffer that streams individual Mac app windows to iPhone and iPad ([getsill.app](https://getsill.app)). It draws every
 frame of a film in code (devices, type, the app icon, the sill line, the glow, a drawn pointer and touch dots) around
 clips and stills of the real app: SwiftUI scenes rendered with `ImageRenderer` and composed with Core Graphics and
-Core Image, written as 1080p60 H.264 with AVFoundation and Apple's software encoder. It synthesises the score and
+Core Image, written as 1080p60 H.264 with AVFoundation and Apple's software encoder, and, when asked, in HDR as well
+(HDR, below). It synthesises the score and
 checks what it delivers. The type is drawn as glyph outlines at the exact positions the motion gives it, and
 `typecheck` measures every glyph of every frame against its path (The type, below).
 
-Apple frameworks only: SwiftUI, Core Graphics, Core Text, Core Image, AVFoundation and AVAudioEngine. No ffmpeg, no
+Apple frameworks only: SwiftUI, Core Graphics, Core Text, Core Image, Metal, AVFoundation and AVAudioEngine. No ffmpeg, no
 Homebrew, no downloaded music or artwork.
 
 ## What it made
@@ -42,7 +43,12 @@ The commands (`main.swift` has them all):
 | Command | What it does |
 |---|---|
 | `render [--out f.mp4] [--from s] [--to s] [--frames dir --every n] [--no-video]` | the silent film, or a part of it; prints each clip's reads |
-| `stills <dir> <t>…` | full frames at reel times, as PNG, with the film's grain and dither |
+| `render … --hdr [--peak 1000]` | the same film in HDR (HDR, below) |
+| `hdrtest [--out f.mp4]` | the HDR output's own check: the light in a frame against the nits its scene asked for; with `--out`, in an encoded film too; exit 1 if one is off |
+| `light <movie\|drawn> [--from s] [--to s] [--every n] [--at t,x,y,w,h]…` | how bright a film is, in nits: its brightest pixel and whole frame, and any part of it (HDR) |
+| `hdr-encode <out.mp4> --size WxH [--peak n] [--megabits n] [--fps n] [--count n] [--no-video]` | an HDR film from the frames another program draws (HDR) |
+| `hdr-label <movie> [<pixel>,<frame>]` | the brightest pixel and frame an HDR film says it has: shown, or written (HDR) |
+| `stills <dir> <t>… [--hdr]` | full frames at reel times, as PNG, with the film's grain and dither; with `--hdr`, 16-bit PNG in PQ |
 | `score <out.m4a> [--wav out.wav]` | the score, synthesised (two passes, normalised) |
 | `mux <silent.mp4> <score.wav> <out.mp4>` | the film with its score |
 | `finalize [--cover p.png [--poster-out p.jpg]] <movie>…` | no video edit list, cover art, `moov` first |
@@ -253,6 +259,89 @@ swift build -c release
 REEL=060 REEL_DIR=<inputs> SILL_DIR=<a Sill checkout> Scripts/pipeline.sh   # encodes only while no device is connected to Sill.app
 ```
 
+## HDR
+
+`render --hdr` makes the film in HDR: the same picture, with whatever its scenes say shines brighter than white.
+
+```
+.build/release/ReelRenderer render --hdr --out film-hdr.mp4            # up to 1,000 nits
+.build/release/ReelRenderer render --hdr --peak 2000 --out film-hdr.mp4
+REEL_HDR=1 Scripts/pipeline.sh                                         # the ordinary film as always, and hdr.mp4 beside it, with the score
+```
+
+The ordinary film does not change: without `--hdr` none of this runs, and what shines is not looked at. Neither of the two films in this
+repository says yet that anything shines, so in HDR they look as they do now.
+
+### Saying what shines
+
+A scene draws a lamp as always, and names where it shines and how much, in nits:
+
+```swift
+var frame = FrameLayers(base: AnyView(scene), overlay: AnyView(words))
+frame.shines = [Shine(Circle().fill(.white).frame(width: 90, height: 90).position(x: 960, y: 540), nits: 1000)]
+```
+
+- The view of a `Shine` is the full canvas, drawn in white on nothing. Under it the picture is lifted: what is white there stands at the
+  nits given, a colour keeps its colour and shines in proportion, and black stays black.
+- Everything else stays where the ordinary film has it. Ordinary white is 203 nits, words included.
+- Under grey, or something half see-through, the picture is lifted by half the stops, so a blurred edge falls off evenly to the eye.
+- A shine belongs to the scene's base: it is blurred, moved and dimmed with it by a rack focus, handed over by a dissolve, and covered by
+  what the overlay draws over it. `layer: .overlay` puts it on the overlay instead. Where two overlap, the brighter one counts.
+- A shine under 203 nits or over the film's peak stops the render and says so.
+- For lights that stand for amounts, `Light.between(40, 1000, x)` goes from one light to another in steps that look equal.
+
+### What the file is
+
+HDR10: ten-bit HEVC (Main 10), BT.2020 primaries and matrix, the PQ curve, by Apple's software encoder (always, whatever
+`SILL_HW_ENCODER` says), 24 Mbit/s at 1080p and 66 at 4K. The layers are drawn in 16-bit floating point and composed in 32-bit, as the
+ordinary film composes them. The picture is then read as an Apple screen reads ordinary video (a level to the power 1.961) and is light
+from there on, linear and in floating point, until one last step on the GPU writes it.
+
+The file says what it was made for, a screen of the peak's nits, and what it holds: its brightest pixel (MaxCLL) and its brightest whole
+frame (MaxFALL). Those two are measured on every frame as it goes to the encoder, and put in the file when it is finished.
+
+PQ and not HLG, because PQ says how many nits a pixel is. White is at 203 because [ITU-R BT.2408](https://www.itu.int/pub/R-REP-BT.2408)
+puts it there, and Core Image takes it for its own white (in a program built for macOS 15 or later; in an older one it takes 100). [Apple](https://developer.apple.com/av-foundation/High-Dynamic-Range-Metadata-for-Apple-Devices.pdf)
+and [YouTube](https://support.google.com/youtube/answer/7126552) both ask for the rest.
+
+### How to judge it
+
+- On a screen that shows HDR (a MacBook Pro's, a recent iPhone's), with its brightness at about half. HDR is what a screen has left over
+  its white, and at full brightness there is little left, so everything bright looks the same.
+- Never by a screenshot or a photo of the screen: they hold no light above white.
+- In QuickTime Player or Photos. A web page or another player may show it as an ordinary film.
+- `light` says what is in the file whatever the screen does. (A pixel here and there comes out of the encoder a little brighter than it went in, so its
+  brightest pixel can be over the one the film says it has, which was measured on the frames as they were drawn.)
+
+```
+.build/release/ReelRenderer light film-hdr.mp4 --at 48.4,900,500,120,80      # a time, and a rectangle on the 1920 × 1080 canvas
+.build/release/ReelRenderer light film.mp4 --at 48.4,900,500,120,80          # the ordinary film, as an Apple screen shows it
+.build/release/ReelRenderer light drawn --peak 1000 --every 6                # this renderer's film, drawn and not encoded
+```
+
+People without an HDR screen see an ordinary version that their player, or YouTube, makes of it. It is not the ordinary film made here,
+so look at that one too before it goes out.
+
+### Frames from another program
+
+`hdr-encode` makes the film out of frames drawn elsewhere, handed over through a pipe: linear light in half floats, red, green, blue and one
+more that is not read, row by row from the top, BT.709's primaries, 1 the ordinary white. A colour past the peak goes toward white and keeps
+its light.
+
+```
+my-program --linear-half-floats | .build/release/ReelRenderer hdr-encode film.mp4 --size 3840x2160 --peak 2000 --count 5721
+```
+
+Its last line is the brightest pixel and frame, `1998,45`. A film put together from pieces is as bright as the brightest of them:
+`hdr-label film.mp4 1998,45` writes that over what each piece said of itself.
+
+### Its check
+
+`hdrtest` draws twelve patches whose light is known and reads them back in nits: by each colour, by this code and by Core Image, which knows
+nothing of it. It holds the curve to the values its standards print, shows that the ordinary film is the same to the byte with shines and
+without, that words and everything ordinary are as bright in both, and that a shine follows its layer. With `--out` it encodes the scene, reads
+the patches out of the film, compares what the film says of itself, and writes an ordinary film too. `REEL_HDR_OFF=1.05` makes every light 5 % too strong, to see it fail.
+
 ## The shot list
 
 A shot list (`design/reel/v3/SHOTLIST-v3.md` is the model) has:
@@ -307,6 +396,7 @@ A shot list (`design/reel/v3/SHOTLIST-v3.md` is the model) has:
 5. **Lengthen the film:** `Stage.frames` and `Stage.duration` (`Look.swift`); the score's `END`, its stops and
    its cues (`Score.swift`); the sheet's tiles and title and `verify`'s silence window and true-black frame
    (`Deliver.swift`).
+   For the HDR film, say what in the scene shines (`shines`, HDR).
 6. **Check it:** `stills` at its key times, `typecheck --from --to` over it, a short `render --from --to`, then
    `pipeline.sh` (which type-checks the render) and a frame review.
 
