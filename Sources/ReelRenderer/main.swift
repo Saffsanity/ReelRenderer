@@ -90,8 +90,7 @@ func render(args: [String]) throws {
     // v4.1: the 0.6 film forces a key frame on the first frame of its true-black tail (Retime060.keyframes), so the black
     // is exact; v3.1 keeps AVAssetWriter's own compression.
     let keyframes = ReelCut.current == .r060 ? Set(Retime060.keyframes.filter { $0 >= first && $0 <= last }.map { $0 - first }) : []
-    let writer: FrameWriter? = !video ? nil : try comp.hdr.map { try HDRWriter(url: out, width: Stage.width, height: Stage.height, settings: $0) }
-        ?? VideoWriter(url: out, keyframes: keyframes)
+    let writer = video ? try filmWriter(out, hdr: comp.hdr, keyframes: keyframes) : nil
     // The check draws each frame on compositors of its own: on the film's, which has just drawn the same frame, SwiftUI
     // may reuse a subtree's drawing without running its canvases, and the probe would record none of its glyphs.
     let checker = typecheckEvery.map { _ in TypeChecker(with: Compositor()) }

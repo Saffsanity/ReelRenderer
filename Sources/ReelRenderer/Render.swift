@@ -326,6 +326,12 @@ protocol FrameWriter {
     func finish() throws
 }
 
+/// The writer of a render's film, ordinary or HDR.
+func filmWriter(_ url: URL, hdr: HDRSettings?, keyframes: Set<Int> = []) throws -> FrameWriter {
+    if let hdr { return try HDRWriter(url: url, width: Stage.width, height: Stage.height, settings: hdr) }
+    return try VideoWriter(url: url, keyframes: keyframes)
+}
+
 struct SplitMix64 {
     var state: UInt64
     init(seed: UInt64) { state = seed }

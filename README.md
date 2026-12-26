@@ -310,7 +310,8 @@ and [YouTube](https://support.google.com/youtube/answer/7126552) both ask for th
   its white, and at full brightness there is little left, so everything bright looks the same.
 - Never by a screenshot or a photo of the screen: they hold no light above white.
 - In QuickTime Player or Photos. A web page or another player may show it as an ordinary film.
-- `light` says what is in the file whatever the screen does:
+- `light` says what is in the file whatever the screen does. (A pixel here and there comes out of the encoder a little brighter than it went in, so its
+  brightest pixel can be over the one the film says it has, which was measured on the frames as they were drawn.)
 
 ```
 .build/release/ReelRenderer light film-hdr.mp4 --at 48.4,900,500,120,80      # a time, and a rectangle on the 1920 × 1080 canvas
@@ -332,7 +333,7 @@ my-program --linear-half-floats | .build/release/ReelRenderer hdr-encode film.mp
 ```
 
 Its last line is the brightest pixel and frame, `1998,45`. A film put together from pieces is as bright as the brightest of them:
-`hdr-label film.mp4 1998,45` writes that over what the first piece said.
+`hdr-label film.mp4 1998,45` writes that over what each piece said of itself.
 
 ### Its check
 

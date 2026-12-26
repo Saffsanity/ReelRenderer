@@ -195,8 +195,25 @@ enum HDRTest {
             try? FileManager.default.removeItem(at: copy); try FileManager.default.copyItem(at: file, to: copy)
             try HDRLabel.write((1998, 45), into: copy)
             expect("a label is written over", try FilmLight(copy).level.map { $0 == (1998, 45) } ?? false)
+            // And over a film joined from pieces, which says two things of its light: here the last place is made to differ.
+            let places = try HDRLabel.find(copy), one = try FileHandle(forUpdating: copy)
+            try one.seek(toOffset: UInt64(places.last!)); try one.write(contentsOf: LightLevel.data((700, 12))); try one.close()
+            expect("a film that says two things of its light is noticed", try places.count >= 3 && !HDRLabel.agrees(copy))
             try HDRLabel.write(writer.light.whole, into: copy)
+            expect("the label goes over both", try HDRLabel.agrees(copy))
             expect("and changes nothing else", try Data(contentsOf: copy) == Data(contentsOf: file))
+            // A render without --hdr still writes a film, the ordinary one.
+            let ordinary = file.deletingLastPathComponent().appendingPathComponent(".hdrtest-ordinary.mp4"); defer { try? FileManager.default.removeItem(at: ordinary) }
+            let usual = try filmWriter(ordinary, hdr: nil)
+            for f in 0..<10 { try usual.append(frame: f) { plain.compose(layers(), frame: f, into: $0) } }
+            try usual.finish()
+            let normal = try FilmLight(ordinary); frames = 0
+            try normal.frames(from: 0, to: .infinity) { _, b in
+                frames += 1
+                if frames == 5 { near("ordinary white in the ordinary film", try LightReading(b).spot(patches[0].middle).average, Light.white, 0.02) }
+                return true
+            }
+            expect("the ordinary film is written, and is no HDR film", !normal.hdr && frames == 10)
         }
         print("hdrtest: \(passed) of \(passed + failed) passed" + (file == nil ? ", on drawn frames (--out f.mp4 also reads a film back)" : ""))
         if failed > 0 { throw HDRError("\(failed) of the HDR output's rules do not hold") }

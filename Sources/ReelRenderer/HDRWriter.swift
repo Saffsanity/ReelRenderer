@@ -104,8 +104,8 @@ final class HDRWriter: FrameWriter {
 }
 
 /// What an HDR film says of its own light. It says it in three kinds of place: a `clli` box in the file, the decoder's
-/// setup beside it, and a message (SEI 144) ahead of every key frame. All of them hold the same four bytes, so new ones
-/// go where the old ones were and nothing else in the file moves.
+/// setup beside it, and a message (SEI 144) ahead of every key frame. Each is four bytes, so new ones go where the old
+/// ones were and nothing else in the file moves.
 enum HDRLabel {
     /// Writes `level` over what the film said before; the number of places.
     @discardableResult
@@ -126,7 +126,7 @@ enum HDRLabel {
         let asset = AVURLAsset(url: url)
         guard let track = try loadSync({ try await asset.loadTracks(withMediaType: .video).first }) else { throw HDRError("no picture in \(url.lastPathComponent)") }
         guard let format = try loadSync({ try await track.load(.formatDescriptions) }).first,
-              let old = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_ContentLightLevelInfo) as? Data, old.count == 4,
+              (CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_ContentLightLevelInfo) as? Data)?.count == 4,
               CMFormatDescriptionGetMediaSubType(format) == kCMVideoCodecType_HEVC else {
             throw HDRError("\(url.lastPathComponent) is no HEVC film that says how bright it is")
         }
@@ -150,8 +150,13 @@ enum HDRLabel {
                 p += 4 + n
             }
         } while cursor.stepInDecodeOrder(byCount: 1) == 1
-        for at in places where d[at..<(at + 4)] != old { throw HDRError("\(url.lastPathComponent) says two different things of its light") }
         return places
+    }
+
+    /// Whether the film says one thing of its light everywhere. One joined from pieces says each piece's own until `write`.
+    static func agrees(_ url: URL) throws -> Bool {
+        let d = try Data(contentsOf: url, options: .alwaysMapped)
+        return Set(try find(url).map { Data(d[$0..<($0 + 4)]) }).count == 1
     }
 
     /// The four bytes in one message of the stream, if that is what it is: SEI 144, four bytes long.
@@ -209,4 +214,5 @@ func hdrLabel(args: [String]) throws {
         print("written in \(n) places")
     }
     print(try FilmLight(url).says)
+    if try !HDRLabel.agrees(url) { throw HDRError("its pieces say different things of their light: hdr-label \(path) <pixel>,<frame> writes the brightest of them") }
 }
