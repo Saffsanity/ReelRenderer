@@ -57,6 +57,9 @@ The commands (`main.swift` has them all):
 | `blacks <movie> <from> <to>` | per frame (60 fps numbers): key frame or not, and the luma samples that are not 16 (the film's true-black tail) |
 | `holds [--from s] [--to s] [--every n]` | (`REEL=060`) every line of words against the reading rule (0.22 s a word + 0.9 s after it is in, never under 2.0 s), measured on the builders' type frame by frame, and each scene read in order (all its words from its first line in to the cut; the close's legal small print exempt); exit 1 if a line is short |
 | `clearance [--from s] [--to s] [--every n] [--min px]` | how close each line of type comes to what is drawn beside it (a device, a macro), per shot; exit 1 under `--min` (80 px, v2 S23's rule) |
+| `kit <kit.json> <folder> [--film f.mp4] [--small f.mp4]`, `kit --check <kit.json>` | the publishing kit (below); exit 1 if something in it has to be mended. `--check` only reads the file |
+| `render … --kit <kit.json> [--kit-out folder]` | the same at the end of a whole render, into `kit/` beside the film |
+| `kittest [folder]` | the kit's own check: each rule is given the one thing it is for, and a whole kit is made and read back; exit 1 if one fails |
 | `derived <dir> <name>…` | 0.6.0's derived stills (`L0w`, `N1x`, `D1x`, `qtv`, …: Reel060.swift, Retouch060.swift) as PNG |
 
 `Scripts/pipeline.sh` runs the delivery steps v3.1 ran (score, render, mux, the poster still at 75.2 s, finalize,
@@ -267,6 +270,65 @@ A shot list (`design/reel/v3/SHOTLIST-v3.md` is the model) has:
 - the audio (§6): the harmony and the cue sheet;
 - the contact sheet (§7), what was built and checked (§8), the decisions and deviations, each with a one-line
   undo (§9), and the frame review (§10).
+
+## The publishing kit
+
+A render can also write everything a person needs to put the film on YouTube and to test its thumbnail and title there.
+It is one setting, a file that describes the kit, and nothing in the result is typed by hand afterwards:
+
+```
+REEL_KIT=film.kit.json Scripts/pipeline.sh                      # the delivery steps, then the kit from the finished film
+.build/release/ReelRenderer render --out film.mp4 --kit film.kit.json      # a render (still without its score) and its kit
+.build/release/ReelRenderer kit film.kit.json out/kit --film film.mp4      # the kit alone, for a film made any other way
+```
+
+The file is read and its words are checked before the first frame is drawn, so a title that is too long costs no render.
+[`Kits/example.json`](Kits/example.json) is one for the launch video; with the placeholders it makes a whole kit without a film
+(`swift Scripts/placeholders.swift work --clips none`, then `kit Kits/example.json out/kit`).
+
+### What it writes
+
+| In the folder | What it is |
+|---|---|
+| `start-here.html` | what has to be mended, if anything; the upload step by step, with the words to copy; both ways to test (thumbnails only, or titles and thumbnails); what the result means; what to do if a test can't be started |
+| `film/` | the film and its small copy |
+| `thumbnails/` | the test's options as `A-…`, `B-…`, `C-…`, the others as `spare-…`, and `as-a-phone-shows-them.png`: each at a phone's two sizes, on dark and on light |
+| `titles.txt`, `description.txt`, `pinned-comment.txt` | the words, with each title's length |
+| `captions/` | the same captions as `.srt`, `.vtt` and `.sbv` |
+| `checks.txt` | what the checks found |
+| `results.txt` | a form for what the test said. Making the kit again leaves it alone; everything else is made anew |
+
+### What the file says
+
+Paths are relative to the file. `{name}` in a title, the description, a caption, the comment or a thumbnail's words is filled
+from `facts`; a name no fact has must be mended. `{chapters}` and `{length}` are the kit's own.
+
+| Key | What it is |
+|---|---|
+| `name` | what the files are called |
+| `film`, `small` | the film, and its small copy: a file, or `{"height": 720, "megabits": 2.5}` to make one with the software encoder. `--film` and `--small` say it instead |
+| `seconds` | the film's length, for a kit made before the film is; a film of another length has to be mended |
+| `facts` | a file of facts, or the facts: text, or numbers, which are written with their commas |
+| `thumbnails` | each with an `id`, `about` (what is on it) and one source: `picture`, a file; `scene`, a moment of the cut this renderer draws, drawn again without compression; or `frame`, a moment of the film file. Over it `shade`, two heights a dark wash runs between, and `words`: `text`, `size`, `x`, `y` (the baseline), `align`, `weight`, `color`, on a 1920 × 1080 canvas |
+| `titles` | each with an `id` and its `text` |
+| `test` | two or three options, each a `thumbnail` with, for a test of both, a `title`. The first is what everybody sees if nothing wins |
+| `description`, `comment` | lines. One that holds only facts, all of them empty, is left out |
+| `captions` | a `.vtt` or `.srt` file, or lines: `from`, `to`, `text`, and `short`, the same in fewer words |
+| `chapters` | `at` and `title`. They go where the description has `{chapters}` |
+| `language`, `readingSpeed` | the captions' language (English), and the most they may ask of a reader (20 characters a second) |
+
+### What it checks
+
+YouTube's rules are in `YouTubeRules` (`PublishKit.swift`), each with the help page it was read from on 2026-12-26: titles of
+100 characters, descriptions of 5,000, up to three options in a test, thumbnails at 16:9 of at most 50 MB and never under
+1280 × 720 (one that is shrinks them all to 480p), chapters from 0:00, three or more, of ten seconds or more, a film that is no
+Short, and HDR marked as Rec. 2020. The kit adds its own: words on a thumbnail stay off the edge and clear of the length in the
+corner, and the film has its sound and the length it was written for.
+
+Every caption is up long enough to be read. One that is too brief first stays up into the silence after it, then says its
+`short` words, then joins the one after it; what still can't be read has to be mended. `checks.txt` says where that was done.
+
+Words that are already in a `picture` are not measured, and whether a small copy looks right is for a person to say.
 
 ## The rules every cut keeps
 

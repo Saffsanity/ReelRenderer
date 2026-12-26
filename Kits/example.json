@@ -1,0 +1,40 @@
+{
+  "name": "Sill-launch",
+  "seconds": 83.2,
+  "facts": { "shots": 35, "site": "getsill.app" },
+  "thumbnails": [
+    { "id": "icon", "about": "The icon, close, with words over it", "scene": 3.9, "shade": [560, 800],
+      "words": [ { "text": "Any Mac", "size": 190, "x": 84, "y": 780 }, { "text": "window.", "size": 190, "x": 84, "y": 970 } ] },
+    { "id": "sill", "about": "The name", "scene": 75.2 },
+    { "id": "duo", "about": "The iPhone Duo", "scene": 81.5 }
+  ],
+  "titles": [
+    { "id": "what", "text": "Your Mac's windows, on your iPad" },
+    { "id": "free", "text": "Sill: free, open source, no servers" },
+    { "id": "made", "text": "I put my Mac's windows on the window sill" }
+  ],
+  "test": [
+    { "thumbnail": "icon", "title": "what" },
+    { "thumbnail": "sill", "title": "free" },
+    { "thumbnail": "duo", "title": "made" }
+  ],
+  "description": [
+    "Sill streams your Mac's windows to your iPhone and iPad. {shots} shots, drawn in code around the real app.",
+    "https://{site}",
+    "",
+    "{chapters}"
+  ],
+  "chapters": [
+    { "at": 0, "title": "The promise" },
+    { "at": 12, "title": "One tap to switch" },
+    { "at": 28.8, "title": "It feels local" },
+    { "at": 65.6, "title": "Free and open source" }
+  ],
+  "captions": [
+    { "from": 6.4, "to": 8.0, "text": "Your Mac apps." },
+    { "from": 8.0, "to": 9.6, "text": "On the window sill." },
+    { "from": 65.6, "to": 67.2, "text": "No subscription." },
+    { "from": 67.2, "to": 68.8, "text": "No servers." }
+  ],
+  "comment": [ "Which window would you put on your sill?" ]
+}

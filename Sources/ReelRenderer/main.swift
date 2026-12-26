@@ -16,6 +16,10 @@
 //   ReelRenderer typetest [--out f.mp4] [--seconds 3] [--typecheck] [--frames dir] [--no-video]   two moving lines
 //   render … --typecheck [n]                       the same check on every n-th frame of a render (exit 1 if it fails)
 //   ReelRenderer retime                            (REEL=060) each scene's time map and where its beats land (Retime060.swift)
+//   ReelRenderer kit <kit.json> <folder> [--film f.mp4] [--small f.mp4]   the publishing kit (PublishKit.swift); exit 1 if
+//                                                  something in it has to be mended
+//   render … --kit <kit.json> [--kit-out folder]   the same at the end of a whole render, with the film it made
+//   ReelRenderer kittest [folder]                  the kit's rules, each shown to find what it is for (PublishKitTest.swift)
 //   ReelRenderer holds [--from s] [--to s] [--every n]   (REEL=060) every line's hold against the reading rule (Holds060.swift)
 import AppKit
 import AVFoundation
@@ -56,6 +60,7 @@ func render(args: [String]) throws {
     var every = 12
     var video = true
     var typecheckEvery: Int?
+    var kit: URL?, kitOut: URL?
     var i = 0
     while i < args.count {
         switch args[i] {
@@ -65,11 +70,18 @@ func render(args: [String]) throws {
         case "--frames": framesDir = URL(fileURLWithPath: args[i + 1], isDirectory: true); i += 2
         case "--every": every = Int(args[i + 1])!; i += 2
         case "--no-video": video = false; i += 1
+        case "--kit": kit = URL(fileURLWithPath: args[i + 1]); i += 2
+        case "--kit-out": kitOut = URL(fileURLWithPath: args[i + 1], isDirectory: true); i += 2
         case "--typecheck":
             typecheckEvery = 1
             if i + 1 < args.count, let n = Int(args[i + 1]) { typecheckEvery = max(1, n); i += 2 } else { i += 1 }
         default: i += 1
         }
+    }
+    if let kit {
+        // A kit is of the whole film. Its file is read before anything is drawn, so a slip in it costs no render.
+        guard video, from == 0, to == Stage.duration else { throw KitError("--kit goes with a whole render, not a part of one") }
+        try PublishKitCommand.check(kit, seconds: Stage.duration)
     }
     let comp = Compositor()
     let env = try makeEnv(comp)
@@ -122,6 +134,10 @@ func render(args: [String]) throws {
         let (text, passed) = checker.summary()
         print(text, terminator: "")
         if !passed { throw TypeCheckFailed(summary: "") }
+    }
+    if let kit {
+        let folder = kitOut ?? out.deletingLastPathComponent().appendingPathComponent("kit", isDirectory: true)
+        try PublishKitCommand.make(kit, to: folder, film: out, small: nil, silent: true, scene: PublishKitCommand.scenes())
     }
 }
 
@@ -187,7 +203,7 @@ func iconCheck(args: [String]) throws {
 
 let args = Array(CommandLine.arguments.dropFirst())
 guard let command = args.first else {
-    print("usage: ReelRenderer render|stills|icon-check|score|mux|sheet|verify …"); exit(2)
+    print("usage: ReelRenderer render|stills|icon-check|score|mux|sheet|verify|kit …"); exit(2)
 }
 do {
     switch command {
@@ -196,6 +212,8 @@ do {
     case "icon-check": try MainActor.assumeIsolated { try iconCheck(args: Array(args.dropFirst())) }
     case "assets": try MainActor.assumeIsolated { try assetPreviews060(args: Array(args.dropFirst())) }
     case "score": try ReelCut.current == .r060 ? Score060.render(args: Array(args.dropFirst())) : Score.render(args: Array(args.dropFirst()))
+    case "kit": try MainActor.assumeIsolated { try PublishKitCommand.run(args: Array(args.dropFirst())) }
+    case "kittest": try MainActor.assumeIsolated { try KitTest.run(args: Array(args.dropFirst())) }
     case "mux": try muxScore(args: Array(args.dropFirst()))
     case "sheet": try contactSheet(args: Array(args.dropFirst()))
     case "verify": try verify(args: Array(args.dropFirst()))
