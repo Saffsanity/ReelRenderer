@@ -5,6 +5,9 @@
 # REEL=060 makes the 0.6 update video instead (Reel060.swift; design/reel/v4.1/SHOTLIST-0.6.md), into
 # $REEL_DIR/060/out, its poster the end card at 138.0 s (v4.1; 133.2 in its first cut, v4's at 77.2).
 #
+# REEL_HDR=1 (or REEL_HDR=<peak in nits>, from 203) also makes the film in HDR, with its score, as hdr.mp4 beside the
+# ordinary one (README, HDR), and says how bright it is.
+#
 # Everything runs at utility priority with the renderer's software H.264 encoder: Sill.app may be streaming, and
 # it shares the Mac's one hardware video encoder. The script refuses the hardware encoder and the test switches,
 # and before each encoding step waits until no device is connected to Sill.app (Sill's
@@ -26,6 +29,9 @@ NO_DEVICE=${NO_DEVICE:-${SILL_DIR:+$SILL_DIR/Scripts/encoder-check/no-device.sh}
 [ -z "${REEL_V31_NO_ARROW:-}${REEL_V31_FLAT:-}${REEL_V31_NO_GRAIN:-}" ] || { echo "a REEL_V31_ test switch is set: refusing"; exit 1; }
 # The type's test switches (GlyphText.swift) take effect when set to anything, empty included.
 [ -z "${REEL_TYPE_LEGACY+set}${REEL_TYPE_OFFSET+set}" ] || { echo "REEL_TYPE_LEGACY or REEL_TYPE_OFFSET is set: refusing"; exit 1; }
+[ -z "${REEL_HDR_OFF+set}" ] || { echo "REEL_HDR_OFF is set: refusing"; exit 1; }
+case ${REEL_HDR:=} in ''|0) REEL_HDR= ;; 1) REEL_HDR=1000 ;; *[!0-9]*) echo "REEL_HDR is 1, or the peak in nits: refusing"; exit 1 ;; esac
+[ -z "$REEL_HDR" ] || { [ "$REEL_HDR" -ge 203 ] && [ "$REEL_HDR" -le 10000 ]; } || { echo "REEL_HDR is 1, or a peak of 203 to 10000 nits: refusing"; exit 1; }
 # Waits (up to an hour, a look every 30 s) until no device is connected to Sill.app.
 guard_device() {
     [ -n "$NO_DEVICE" ] || { echo "no no-device check (neither SILL_DIR nor NO_DEVICE is set): going on"; return 0; }
@@ -70,5 +76,11 @@ taskpolicy -c utility "$RR" stills poster "$POSTER_T"
 taskpolicy -c utility "$RR" finalize --cover "$POSTER_PNG" --poster-out poster.jpg scored.mp4 silent.mp4
 taskpolicy -c utility "$RR" verify scored.mp4 silent.mp4 > verify.log
 taskpolicy -c utility "$RR" sheet scored.mp4 contact-sheet.png
+if [ -n "$REEL_HDR" ]; then
+    guarded "the HDR render" render-hdr.log "$RR" render --hdr --peak "$REEL_HDR" --out silent-hdr.mp4 || { tail -40 render-hdr.log; exit 1; }
+    guarded "the HDR film's mux" mux-hdr.log "$RR" mux silent-hdr.mp4 score.wav hdr.mp4 || { cat mux-hdr.log; exit 1; }
+    taskpolicy -c utility "$RR" finalize --cover "$POSTER_PNG" hdr.mp4
+    taskpolicy -c utility "$RR" light hdr.mp4 | tee light-hdr.log
+fi
 ls -la scored.mp4 silent.mp4 poster.jpg contact-sheet.png
 echo "pipeline done: $OUT"

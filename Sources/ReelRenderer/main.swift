@@ -3,7 +3,12 @@
 // v3.1 (W/v31, a copy of W/v3's): S18's pointer drawn smooth (V31.swift); everything else is v3's.
 //
 //   ReelRenderer render [--out file.mp4] [--from s] [--to s] [--frames dir --every n] [--no-video]
-//   ReelRenderer stills <dir> <t> [<t> …]          full frames at reel times (PNG)
+//   render … --hdr [--peak 1000]                   the same film in HDR (HDR.swift): what a scene's `shines` cover is brighter
+//   ReelRenderer stills <dir> <t> [<t> …] [--hdr]  full frames at reel times (PNG)
+//   ReelRenderer hdrtest [--out f.mp4]             the light an HDR frame holds against the nits its scene asked for (HDRTest.swift)
+//   ReelRenderer light <movie|drawn> …             the light in a film's frames, in nits (HDRLight.swift)
+//   ReelRenderer hdr-encode <out.mp4> --size WxH   an HDR film from frames another program hands over (HDRLight.swift)
+//   ReelRenderer hdr-label <movie> <pixel,frame>   the brightest pixel and frame an HDR film says it has (HDRWriter.swift)
 //   ReelRenderer icon-check <reference.png> <out.png>
 //   ReelRenderer score <out.m4a> [--wav out.wav]   the generated score (§10)
 //   ReelRenderer mux <silent.mp4> <score.m4a> <out.mp4>
@@ -55,11 +60,14 @@ func render(args: [String]) throws {
     var framesDir: URL?
     var every = 12
     var video = true
+    var hdr = false, peak = 1000.0, named = false
     var typecheckEvery: Int?
     var i = 0
     while i < args.count {
         switch args[i] {
-        case "--out": out = URL(fileURLWithPath: args[i + 1]); i += 2
+        case "--out": out = URL(fileURLWithPath: args[i + 1]); named = true; i += 2
+        case "--hdr": hdr = true; i += 1
+        case "--peak": peak = Double(args[i + 1])!; i += 2
         case "--from": from = Double(args[i + 1])!; i += 2
         case "--to": to = Double(args[i + 1])!; i += 2
         case "--frames": framesDir = URL(fileURLWithPath: args[i + 1], isDirectory: true); i += 2
@@ -71,7 +79,8 @@ func render(args: [String]) throws {
         default: i += 1
         }
     }
-    let comp = Compositor()
+    if hdr, !named { out = out.deletingLastPathComponent().appendingPathComponent("silent-hdr.mp4") }
+    let comp = Compositor(hdr: hdr ? try HDRSettings(peak: peak) : nil)
     let env = try makeEnv(comp)
     if PointerArrow.noArrow { print("TEST: REEL_V31_NO_ARROW=1: S18 is drawn without its arrow (never a delivered render)") }
     if PointerArrow.flat { print("TEST: REEL_V31_FLAT=1: S18's picture is flat grey (never a delivered render)") }
@@ -81,7 +90,8 @@ func render(args: [String]) throws {
     // v4.1: the 0.6 film forces a key frame on the first frame of its true-black tail (Retime060.keyframes), so the black
     // is exact; v3.1 keeps AVAssetWriter's own compression.
     let keyframes = ReelCut.current == .r060 ? Set(Retime060.keyframes.filter { $0 >= first && $0 <= last }.map { $0 - first }) : []
-    let writer = video ? try VideoWriter(url: out, keyframes: keyframes) : nil
+    let writer: FrameWriter? = !video ? nil : try comp.hdr.map { try HDRWriter(url: out, width: Stage.width, height: Stage.height, settings: $0) }
+        ?? VideoWriter(url: out, keyframes: keyframes)
     // The check draws each frame on compositors of its own: on the film's, which has just drawn the same frame, SwiftUI
     // may reuse a subtree's drawing without running its canvases, and the probe would record none of its glyphs.
     let checker = typecheckEvery.map { _ in TypeChecker(with: Compositor()) }
@@ -91,11 +101,11 @@ func render(args: [String]) throws {
         var l = try layers(frame: f, env: env)
         if PointerArrow.noGrain { l.grain = false }
         if let writer {
-            try writer.append(frame: f - first) { pb in comp.compose(l, frame: f, into: pb) }
+            try writer.append(frame: f - first) { pb in if hdr { try comp.composeHDR(l, frame: f, into: pb) } else { comp.compose(l, frame: f, into: pb) } }
         }
         if let framesDir, (f - first) % every == 0 || !video {
             if !video && (f - first) % every != 0 { continue }
-            let img = comp.still(l, frame: f)
+            let img = hdr ? try comp.stillHDR(l, frame: f) : comp.still(l, frame: f)
             writePNG(img, to: framesDir.appendingPathComponent(String(format: "f%04d-%@-%06.3f.png", f, Timeline.shot(at: f).id, Double(f) / 60)))
         }
         if let checker, let n = typecheckEvery, (f - first) % n == 0 {
@@ -129,17 +139,18 @@ func render(args: [String]) throws {
 func stills(args: [String]) throws {
     let dir = URL(fileURLWithPath: args[0], isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    let comp = Compositor()
+    let hdr = args.contains("--hdr"), peak = args.firstIndex(of: "--peak")
+    let comp = Compositor(hdr: hdr ? try HDRSettings(peak: peak.flatMap { Double(args[$0 + 1]) } ?? 1000) : nil)
     let env = try makeEnv(comp)
     let raw = args.contains("--no-finish")
-    for a in args.dropFirst() {
+    for (k, a) in args.enumerated().dropFirst() where k - 1 != peak {
         guard let t = Double(a) else { continue }
         let f = min(Stage.frames - 1, Int((t * 60).rounded()))
         let started = Date()
         var l = try layers(frame: f, env: env)
         if raw { l.grain = false; l.vignette = false }
-        let img = comp.still(l, frame: f)
-        let url = dir.appendingPathComponent(String(format: "still-%@-%06.3f.png", Timeline.shot(at: f).id, Double(f) / 60))
+        let img = hdr ? try comp.stillHDR(l, frame: f) : comp.still(l, frame: f)
+        let url = dir.appendingPathComponent(String(format: "still-%@-%06.3f%@.png", Timeline.shot(at: f).id, Double(f) / 60, hdr ? "-hdr" : ""))
         writePNG(img, to: url)
         print(String(format: "%@ %.0f ms", url.lastPathComponent, Date().timeIntervalSince(started) * 1000))
     }
@@ -187,7 +198,7 @@ func iconCheck(args: [String]) throws {
 
 let args = Array(CommandLine.arguments.dropFirst())
 guard let command = args.first else {
-    print("usage: ReelRenderer render|stills|icon-check|score|mux|sheet|verify …"); exit(2)
+    print("usage: ReelRenderer render|stills|icon-check|score|mux|sheet|verify|light|hdrtest|hdr-encode|hdr-label …"); exit(2)
 }
 do {
     switch command {
@@ -196,6 +207,10 @@ do {
     case "icon-check": try MainActor.assumeIsolated { try iconCheck(args: Array(args.dropFirst())) }
     case "assets": try MainActor.assumeIsolated { try assetPreviews060(args: Array(args.dropFirst())) }
     case "score": try ReelCut.current == .r060 ? Score060.render(args: Array(args.dropFirst())) : Score.render(args: Array(args.dropFirst()))
+    case "hdrtest": try MainActor.assumeIsolated { try HDRTest.run(args: Array(args.dropFirst())) }
+    case "light": try MainActor.assumeIsolated { try lightCommand(args: Array(args.dropFirst())) }
+    case "hdr-encode": try hdrEncode(args: Array(args.dropFirst()))
+    case "hdr-label": try hdrLabel(args: Array(args.dropFirst()))
     case "mux": try muxScore(args: Array(args.dropFirst()))
     case "sheet": try contactSheet(args: Array(args.dropFirst()))
     case "verify": try verify(args: Array(args.dropFirst()))
