@@ -149,8 +149,8 @@ enum HDRTest {
         // A shine goes with its layer: dimmed and blurred by a rack focus, handed over by a cross-dissolve.
         var racked = layers(); racked.rack = Rack(blur: 0, brightness: 0.5, scale: 1)
         near("a shine in a rack focus", try draw(racked).spot(patches[2].middle).average, 1000 * pow(0.5, Light.screen), 0.01)
-        racked.rack = Rack(blur: 0, brightness: 1, scale: 0.9)
-        let moved = CGRect(x: 960 + (patches[2].rect.midX - 960) * 0.9 - 40, y: 540 + (patches[2].rect.midY - 540) * 0.9 - 30, width: 80, height: 60)
+        racked.rack = Rack(blur: 0, brightness: 1, scale: 0.5)          // small enough that it lies clear of where it was
+        let moved = CGRect(x: 960 + (patches[2].rect.midX - 960) * 0.5 - 30, y: 540 + (patches[2].rect.midY - 540) * 0.5 - 20, width: 60, height: 40)
         near("a shine in a layer that is drawn smaller", try draw(racked).spot(moved).average, 1000, 0.01)
         var mixed = layers(); mixed.mix = (mixed.base, 0.5)
         near("a shine half way through a dissolve", try draw(mixed).spot(patches[2].middle).average, Light.white * pow(1000 / Light.white, 0.5), 0.01)
