@@ -285,7 +285,7 @@ enum KitCaptions {
             if let short = list[i].short {
                 list[i].text = short
                 stay()
-                notes.append("\(at): there is no time to read the whole line, so the caption says “\(short)”")
+                notes.append("There is no time to read the whole line at \(at), so the caption says: \(short)")
                 if reads(list[i], speed) { continue }
             }
             guard i + 1 < list.count else { continue }
@@ -294,7 +294,7 @@ enum KitCaptions {
             let after = i + 2 < list.count ? list[i + 2].from - gap : (seconds ?? both.to)
             both.to = max(both.to, min(after, both.from + needed(both.text, speed: speed)))
             if reads(both, speed) {
-                notes.append("\(at): “\(list[i].text)” is too brief alone, so it is joined to the caption after it")
+                notes.append("At \(at), “\(list[i].text)” is too brief alone, so it is joined to the caption after it.")
                 list[i] = both; list.remove(at: i + 1)
             }
         }

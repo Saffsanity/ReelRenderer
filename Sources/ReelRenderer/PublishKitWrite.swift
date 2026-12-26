@@ -70,7 +70,7 @@ struct PublishKit {
         }
         let speed = plan.readingSpeed ?? KitCaptions.speed, settled = KitCaptions.settle(read, seconds: seconds, speed: speed)
         cues = settled.cues
-        out += KitCaptions.check(cues, seconds: seconds, speed: speed) + settled.notes.map { .note($0 + ".") }
+        out += KitCaptions.check(cues, seconds: seconds, speed: speed) + settled.notes.map(KitFinding.note)
         findings = out
     }
 
@@ -225,7 +225,7 @@ struct KitPage {
         let option = options.map { o in
             """
             <figure><img src="\(e(pictures[o.thumbnail.id] ?? ""))" alt="\(e(o.thumbnail.about ?? o.thumbnail.id))"><figcaption><b>\(o.letter)</b>\(o.letter == "A" ? " (shown to everybody if nothing wins)" : "")<br>\
-            \(e(o.thumbnail.about ?? o.thumbnail.id))</figcaption>\(titled ? copy(o.title, "Title \(o.letter)", rows: 2) + "<p class=\"g\">\(o.title.count) characters</p>" : "")</figure>
+            \(e(o.thumbnail.about ?? o.thumbnail.id))</figcaption>\(titled ? copy(o.title, "Title \(o.letter)", rows: 3) + "<p class=\"g\">\(o.title.count) characters</p>" : "")</figure>
             """
         }.joined()
         let spare = kit.plan.thumbnails.filter { t in !kit.plan.test.contains { $0.thumbnail == t.id } }.compactMap { t in pictures[t.id].map { "<code>\(e($0))</code>" } }
