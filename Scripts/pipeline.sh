@@ -5,6 +5,9 @@
 # REEL=060 makes the 0.6 update video instead (Reel060.swift; design/reel/v4.1/SHOTLIST-0.6.md), into
 # $REEL_DIR/060/out, its poster the end card at 138.0 s (v4.1; 133.2 in its first cut, v4's at 77.2).
 #
+# REEL_KIT=<kit.json> also writes the film's publishing kit (README, The publishing kit) into kit/ beside the film: its file
+# is checked before the render, and the kit is made last, from the finished film.
+#
 # Everything runs at utility priority with the renderer's software H.264 encoder: Sill.app may be streaming, and
 # it shares the Mac's one hardware video encoder. The script refuses the hardware encoder and the test switches,
 # and before each encoding step waits until no device is connected to Sill.app (Sill's
@@ -58,6 +61,8 @@ guarded() {
     wait "$pid"
 }
 (cd "$HERE" && taskpolicy -c utility swift build -c release)
+REEL_KIT=${REEL_KIT:+$(cd "$(dirname "$REEL_KIT")" && pwd)/$(basename "$REEL_KIT")}
+[ -z "$REEL_KIT" ] || "$RR" kit --check "$REEL_KIT"
 mkdir -p "$OUT"
 cd "$OUT"
 [ -f score.wav ] || taskpolicy -c utility "$RR" score score.m4a --wav score.wav
@@ -70,5 +75,7 @@ taskpolicy -c utility "$RR" stills poster "$POSTER_T"
 taskpolicy -c utility "$RR" finalize --cover "$POSTER_PNG" --poster-out poster.jpg scored.mp4 silent.mp4
 taskpolicy -c utility "$RR" verify scored.mp4 silent.mp4 > verify.log
 taskpolicy -c utility "$RR" sheet scored.mp4 contact-sheet.png
+# The kit may make the film's small copy, which is encoded, so it waits for a device as the render does.
+[ -z "$REEL_KIT" ] || guarded "the publishing kit" kit.log "$RR" kit "$REEL_KIT" kit --film scored.mp4 || { cat kit.log; exit 1; }
 ls -la scored.mp4 silent.mp4 poster.jpg contact-sheet.png
 echo "pipeline done: $OUT"
