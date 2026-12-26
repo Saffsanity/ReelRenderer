@@ -301,7 +301,7 @@ The file is read and its words are checked before the first frame is drawn, so a
 ### What the file says
 
 Paths are relative to the file. `{name}` in a title, the description, a caption, the comment or a thumbnail's words is filled
-from `facts`; a name no fact has stops the kit. `{chapters}` and `{length}` are the kit's own.
+from `facts`; a name no fact has must be mended. `{chapters}` and `{length}` are the kit's own.
 
 | Key | What it is |
 |---|---|

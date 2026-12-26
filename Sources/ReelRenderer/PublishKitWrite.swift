@@ -272,11 +272,12 @@ struct KitPage {
         <h2>2. Start the test</h2><p>\(titled ? "Pick one of these two. A video runs one test at a time." : "One test, up to three pictures.")</p>
         <div class="way"><h3>Thumbnails only</h3><p>Use this to find the best picture. The title stays the same for everybody.</p>\(pictureOnly)</div>\(both)
         <p>Leave the title and the thumbnail alone while it runs. Changing either one stops the test.</p>
+        <p class="g">Experiments has a second choice, Dynamic thumbnails. That one never picks a winner: it goes on showing different people different pictures until you stop it. Choose A/B testing if you want an answer.</p>
         <h2>3. Wait</h2><p>It takes a few days, up to two weeks. YouTube shows the options to different people at the same time and compares how much watch time each one brings, not how many clicks. To look in, open the video’s <b>Analytics</b>, then <b>Reach</b>, then <b>Manage test</b>.</p>
         <h2>4. When it ends</h2>\(list([
             "<b>Winner:</b> one clearly brought more watch time. YouTube shows it to everybody from then on.",
-            "<b>Performed same:</b> they did about equally well. Pick the one you like.",
-            "<b>Inconclusive:</b> too little to go on. YouTube shows option A. You can change it by hand.",
+            "<b>Performed same:</b> they did about equally well. YouTube shows option A. Pick the one you like.",
+            "<b>Inconclusive:</b> no clear difference, often because too few people saw it. YouTube shows option A. You can change it by hand.",
         ]))<p>Write it down in <code>results.txt</code>, so the next video starts from it.</p>
         <h2>If the test can’t be started</h2>\(list([
             "<b>There’s no A/B Testing button.</b> It’s only on a computer, and the channel needs advanced features: Settings, Channel, Feature eligibility.",
