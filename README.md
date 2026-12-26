@@ -340,7 +340,7 @@ Its last line is the brightest pixel and frame, `1998,45`. A film put together f
 `hdrtest` draws twelve patches whose light is known and reads them back in nits: by each colour, by this code and by Core Image, which knows
 nothing of it. It holds the curve to the values its standards print, shows that the ordinary film is the same to the byte with shines and
 without, that words and everything ordinary are as bright in both, and that a shine follows its layer. With `--out` it encodes the scene, reads
-the patches out of the film and compares what the film says of itself. `REEL_HDR_OFF=1.05` makes every light 5 % too strong, to see it fail.
+the patches out of the film, compares what the film says of itself, and writes an ordinary film too. `REEL_HDR_OFF=1.05` makes every light 5 % too strong, to see it fail.
 
 ## The shot list
 
