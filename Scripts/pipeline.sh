@@ -5,14 +5,14 @@
 # REEL=060 makes the 0.6 update video instead (Reel060.swift; design/reel/v4.1/SHOTLIST-0.6.md), into
 # $REEL_DIR/060/out, its poster the end card at 138.0 s (v4.1; 133.2 in its first cut, v4's at 77.2).
 #
-# REEL_HDR=1 (or REEL_HDR=<peak in nits>, from 203) also makes the film in HDR, with its score, as hdr.mp4 beside the
-# ordinary one (README, HDR), and says how bright it is.
-#
 # Everything runs at utility priority with the renderer's software H.264 encoder: Sill.app may be streaming, and
 # it shares the Mac's one hardware video encoder. The script refuses the hardware encoder and the test switches,
 # and before each encoding step waits until no device is connected to Sill.app (Sill's
 # Scripts/encoder-check/no-device.sh: NO_DEVICE, or the one in the Sill checkout SILL_DIR names), pausing the step
 # while one connects. Without either, the steps run at once.
+#
+# REEL_HDR=1 (or REEL_HDR=<peak in nits>, from 203) also makes the film in HDR, with its score, as hdr.mp4 beside the
+# ordinary one (README, HDR), and says how bright it is.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 export REEL_DIR=${REEL_DIR:-$HERE/work}
