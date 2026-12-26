@@ -85,11 +85,16 @@ enum KitDraw {
     /// Words inside the picture, clear of the length YouTube prints in the corner, and large enough for a phone's list.
     static func check(_ id: String, _ words: [KitPlan.Words]) throws -> [KitFinding] {
         var out: [KitFinding] = []
-        let corner = CGRect(x: 1920 - 1920 * 42.0 / Phone.wide, y: 1080 - 1920 * 24.0 / Phone.wide, width: 1920 * 42.0 / Phone.wide, height: 1920 * 24.0 / Phone.wide)
+        /// The corner the length covers on a thumbnail shown `points` wide: 42 points by 24 across the screen, 38 by 21 in the list.
+        func corner(_ w: Double, _ h: Double, _ points: Double) -> CGRect {
+            let k = 1920 / points
+            return CGRect(x: 1920 - w * k, y: 1080 - h * k, width: w * k, height: h * k)
+        }
         for w in words {
             let b = try box(w)
             if b.minX < 40 || b.maxX > 1880 || b.minY < 30 || b.maxY > 1060 { out.append(.problem("On the thumbnail “\(id)”, “\(w.text)” runs too near the edge.")) }
-            if b.intersects(corner) { out.append(.problem("On the thumbnail “\(id)”, “\(w.text)” is under the video’s length, which sits in the bottom right corner.")) }
+            if b.intersects(corner(42, 24, Phone.wide)) { out.append(.problem("On the thumbnail “\(id)”, “\(w.text)” is under the video’s length, which sits in the bottom right corner.")) }
+            else if b.intersects(corner(38, 21, Phone.small)) { out.append(.note("On the thumbnail “\(id)”, the video’s length covers the end of “\(w.text)” in a phone’s list.")) }
             let capitals = 0.7 * w.size * Phone.small / 1920
             if capitals < 5 { out.append(.note(String(format: "On the thumbnail “%@”, “%@” is %.1f points tall in a phone’s list, too small to read there.", id, w.text, capitals))) }
         }

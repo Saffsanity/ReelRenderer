@@ -83,8 +83,8 @@ enum KitTest {
         expect("with no room it says its short words", short[0].text == "Eight words" && short[0].to < 1.1 && check(short).isEmpty)
         let joined = settle([Cue(from: 0, to: 0.5, text: "[a cork pops]"), Cue(from: 0.55, to: 4, text: words)])
         expect("with no short words it joins the next", joined == [Cue(from: 0, to: 4, text: "[a cork pops] " + words)])
-        let stuck = [Cue(from: 0, to: 0.5, text: words), Cue(from: 0.55, to: 2.5, text: words)]
-        expect("what cannot be helped is left to be found", settle(stuck).count == 2 && !check(settle(stuck)).isEmpty)
+        let stuck = [Cue(from: 0, to: 0.5, text: words), Cue(from: 0.55, to: 2.5, text: words), Cue(from: 2.6, to: 9, text: words)]
+        expect("what cannot be helped is left to be found", settle(stuck).count == 3 && !check(settle(stuck)).isEmpty)
         let hard = [Cue(from: 0, to: 2.0005, text: "a < b & c\nsecond line"), Cue(from: 3661.25, to: 3663, text: "“ü” [a note]")]
         expect("a .vtt reads back", (try? KitCaptions.read(KitCaptions.vtt(hard)).map(\.text)) == hard.map(\.text))
         expect("an .srt reads back", (try? KitCaptions.read(KitCaptions.srt([hard[1]]))) == [hard[1]])
@@ -146,6 +146,9 @@ enum KitTest {
         refuses("the same picture twice", "\"id\": \"three\", \"picture\": \"c.png\", \"words\": [{\"text\": \"Thanks\", \"size\": 200, \"x\": 960, \"y\": 400, \"align\": \"center\", \"color\": \"#FFCC80\"}]", "\"id\": \"three\", \"picture\": \"a.jpg\"", "same picture")
         refuses("words off the edge", "\"x\": 80", "\"x\": 1500", "too near the edge")
         refuses("words under the length", "\"x\": 80, \"y\": 940", "\"x\": 1000, \"y\": 1040", "bottom right corner")
+        finds("words the length covers in a list", try KitDraw.check("a", [.init(text: "Any Mac window.", size: 190, x: 84, y: 960, align: nil, weight: nil, color: nil)]), .note, "in a phone’s list")
+        finds("words too small for a list", try KitDraw.check("a", [.init(text: "Small", size: 84, x: 84, y: 400, align: nil, weight: nil, color: nil)]), .note, "too small to read")
+        expect("words that are right", try KitDraw.check("a", [.init(text: "Thanks", size: 190, x: 84, y: 780, align: nil, weight: nil, color: nil)]).isEmpty)
         refuses("a slip in the file", "\"id\": \"plain\", ", "", "no “id”")
         refuses("two sources for one picture", "\"picture\": \"b.png\"", "\"picture\": \"b.png\", \"scene\": 1", "one of picture")
         try FileManager.default.createDirectory(at: dir.appendingPathComponent("mine"), withIntermediateDirectories: true)
